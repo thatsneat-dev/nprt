@@ -25,54 +25,58 @@
       }: let
         version = pkgs.lib.fileContents ./VERSION;
       in {
-        packages.nprt-man = pkgs.stdenvNoCC.mkDerivation {
-          pname = "nprt-man";
-          inherit version;
-          src = ./docs;
+        packages = {
+          nprt-man = pkgs.stdenvNoCC.mkDerivation {
+            pname = "nprt-man";
+            inherit version;
+            src = ./docs;
 
-          nativeBuildInputs = with pkgs; [
-            pandoc
-            installShellFiles
-          ];
+            nativeBuildInputs = with pkgs; [
+              pandoc
+              installShellFiles
+            ];
 
-          buildPhase = ''
-            runHook preBuild
-            pandoc USAGE.md -s -t man -o nprt.1
-            runHook postBuild
-          '';
+            buildPhase = ''
+              runHook preBuild
+              pandoc USAGE.md -s -t man -o nprt.1
+              runHook postBuild
+            '';
 
-          installPhase = ''
-            runHook preInstall
-            installManPage nprt.1
-            runHook postInstall
-          '';
-        };
-
-        packages.nprt = pkgs.buildGoModule {
-          pname = "nprt";
-          inherit version;
-          src = ./.;
-
-          vendorHash = null;
-
-          subPackages = ["cmd/nprt"];
-
-          ldflags = [
-            "-X main.version=${version}"
-          ];
-
-          postInstall = ''
-            mkdir -p $out/share/man/man1
-            ln -sf ${self'.packages.nprt-man}/share/man/man1/nprt.1* $out/share/man/man1/
-          '';
-
-          meta = {
-            description = "CLI tool to track which nixpkgs channels contain a given pull request";
-            homepage = "https://github.com/thatsneat-dev/nprt";
-            license = pkgs.lib.licenses.mit;
-            mainProgram = "nprt";
-            platforms = pkgs.lib.platforms.unix;
+            installPhase = ''
+              runHook preInstall
+              installManPage nprt.1
+              runHook postInstall
+            '';
           };
+
+          nprt = pkgs.buildGoModule {
+            pname = "nprt";
+            inherit version;
+            src = ./.;
+
+            vendorHash = null;
+
+            subPackages = ["cmd/nprt"];
+
+            ldflags = [
+              "-X main.version=${version}"
+            ];
+
+            postInstall = ''
+              mkdir -p $out/share/man/man1
+              ln -sf ${self'.packages.nprt-man}/share/man/man1/nprt.1* $out/share/man/man1/
+            '';
+
+            meta = {
+              description = "CLI tool to track which nixpkgs channels contain a given pull request";
+              homepage = "https://github.com/thatsneat-dev/nprt";
+              license = pkgs.lib.licenses.mit;
+              mainProgram = "nprt";
+              platforms = pkgs.lib.platforms.unix;
+            };
+          };
+
+          default = self'.packages.nprt;
         };
 
         devShells.default = pkgs.mkShellNoCC {
@@ -91,6 +95,8 @@
           program = "${self'.packages.nprt}/bin/nprt";
           meta.description = "CLI tool to track which nixpkgs channels contain a given pull request";
         };
+
+        apps.default = self'.apps.nprt;
 
         checks = {
           formatting =

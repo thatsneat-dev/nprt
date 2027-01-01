@@ -62,12 +62,18 @@ vulnerabilities in the standard library that earlier builds were exposed to.
 
 - Updated `nixpkgs` and `flake-parts` inputs; the package and devShell now
   build with Go 1.27.5
+- Added default package and app outputs, so `nix run github:thatsneat-dev/nprt`
+  and `nix profile install github:thatsneat-dev/nprt` work as the README
+  describes
 
 ### CI and Tooling
 
 - Added a GitHub Actions workflow that runs version bump and release notes
   checks, formatting, `go vet`, `golangci-lint`, `govulncheck`, and tests on
   pull requests to `main`
+- Added a release workflow: when a commit lands on `main` with a `VERSION`
+  that has no tag yet, it tags that commit and publishes a GitHub release
+  whose body is `docs/release-notes-v<VERSION>.md`
 - Added `make version-check` and `make release-notes-check` targets
 
 ## Testing
