@@ -64,7 +64,7 @@ nix profile install github:thatsneat-dev/nprt
 
 ### Using Go
 
-Requires Go 1.25 or later:
+Requires Go 1.27.5 or later:
 
 ```bash
 go install github.com/thatsneat-dev/nprt/cmd/nprt@latest
