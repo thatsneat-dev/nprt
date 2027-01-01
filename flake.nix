@@ -9,9 +9,8 @@
     };
   };
 
-  outputs =
-    inputs@{ flake-parts, ... }:
-    flake-parts.lib.mkFlake { inherit inputs; } {
+  outputs = inputs @ {flake-parts, ...}:
+    flake-parts.lib.mkFlake {inherit inputs;} {
       systems = [
         "x86_64-linux"
         "aarch64-linux"
@@ -19,17 +18,15 @@
         "aarch64-darwin"
       ];
 
-      perSystem =
-        {
-          self',
-          pkgs,
-          ...
-        }:
-        let
-          version = pkgs.lib.fileContents ./VERSION;
-        in
-        {
-          packages.nprt-man = pkgs.stdenvNoCC.mkDerivation {
+      perSystem = {
+        self',
+        pkgs,
+        ...
+      }: let
+        version = pkgs.lib.fileContents ./VERSION;
+      in {
+        packages = {
+          nprt-man = pkgs.stdenvNoCC.mkDerivation {
             pname = "nprt-man";
             inherit version;
             src = ./docs;
@@ -52,14 +49,14 @@
             '';
           };
 
-          packages.nprt = pkgs.buildGoModule {
+          nprt = pkgs.buildGoModule {
             pname = "nprt";
             inherit version;
             src = ./.;
 
             vendorHash = null;
 
-            subPackages = [ "cmd/nprt" ];
+            subPackages = ["cmd/nprt"];
 
             ldflags = [
               "-X main.version=${version}"
@@ -79,25 +76,32 @@
             };
           };
 
-          devShells.default = pkgs.mkShellNoCC {
-            packages = with pkgs; [
-              go
-              gofumpt
-              alejandra
-              statix
-              deadnix
-            ];
-          };
+          default = self'.packages.nprt;
+        };
 
-          apps.nprt = {
-            type = "app";
-            program = "${self'.packages.nprt}/bin/nprt";
-            meta.description = "CLI tool to track which nixpkgs channels contain a given pull request";
-          };
+        devShells.default = pkgs.mkShellNoCC {
+          packages = with pkgs; [
+            go
+            gofumpt
+            golangci-lint
+            alejandra
+            statix
+            deadnix
+          ];
+        };
 
-          checks = {
-            formatting = pkgs.runCommand "check-formatting" {
-              nativeBuildInputs = with pkgs; [ alejandra ];
+        apps.nprt = {
+          type = "app";
+          program = "${self'.packages.nprt}/bin/nprt";
+          meta.description = "CLI tool to track which nixpkgs channels contain a given pull request";
+        };
+
+        apps.default = self'.apps.nprt;
+
+        checks = {
+          formatting =
+            pkgs.runCommand "check-formatting" {
+              nativeBuildInputs = with pkgs; [alejandra];
               src = ./.;
             } ''
               cd $src
@@ -105,8 +109,9 @@
               touch $out
             '';
 
-            statix = pkgs.runCommand "check-statix" {
-              nativeBuildInputs = with pkgs; [ statix ];
+          statix =
+            pkgs.runCommand "check-statix" {
+              nativeBuildInputs = with pkgs; [statix];
               src = ./.;
             } ''
               cd $src
@@ -114,15 +119,16 @@
               touch $out
             '';
 
-            deadnix = pkgs.runCommand "check-deadnix" {
-              nativeBuildInputs = with pkgs; [ deadnix ];
+          deadnix =
+            pkgs.runCommand "check-deadnix" {
+              nativeBuildInputs = with pkgs; [deadnix];
               src = ./.;
             } ''
               cd $src
               deadnix -f .
               touch $out
             '';
-          };
         };
+      };
     };
 }

@@ -206,6 +206,53 @@ func TestRenderTable_UnknownStatus(t *testing.T) {
 	}
 }
 
+func TestRenderNetgraph_StagingPathWithHeadCommits(t *testing.T) {
+	status := &core.PRStatus{
+		Number:      476497,
+		State:       core.PRStateMerged,
+		BaseBranch:  "staging",
+		MergeCommit: "abc123def456789012",
+		Channels: []core.ChannelResult{
+			{Name: "master", Branch: "master", Status: core.StatusPresent, HeadCommit: "masterhead123456789"},
+			{Name: "staging-next", Branch: "staging-next", Status: core.StatusPresent, HeadCommit: "staginghead123456"},
+			{Name: "nixos-unstable", Branch: "nixos-unstable", Status: core.StatusNotPresent, HeadCommit: "unstablehead123456"},
+		},
+	}
+
+	var buf bytes.Buffer
+	renderer := render.NewRenderer(&buf, false, false)
+	err := renderer.RenderNetgraph(status)
+	if err != nil {
+		t.Fatalf("RenderNetgraph returned error: %v", err)
+	}
+
+	output := buf.String()
+	for _, want := range []string{
+		"◆  abc123def456",
+		"base staging",
+		"●  staginghead1  staging-next",
+		"●  masterhead12  master",
+		"╰─○                nixos-unstable",
+	} {
+		if !strings.Contains(output, want) {
+			t.Errorf("RenderNetgraph output missing %q:\n%s", want, output)
+		}
+	}
+
+	for _, unwanted := range []string{
+		"NETGRAPH",
+		"legend:",
+		"channels",
+		"──────────────▶",
+		"◀╌",           // provenance arrows removed
+		"unstablehead", // pending channel HEAD must not be shown
+	} {
+		if strings.Contains(output, unwanted) {
+			t.Errorf("RenderNetgraph output should not contain %q:\n%s", unwanted, output)
+		}
+	}
+}
+
 func TestFormatError_WithColor(t *testing.T) {
 	msg := "something went wrong"
 	result := render.FormatError(msg, true)
@@ -337,6 +384,160 @@ func TestRenderIssueWarning_IssueStates(t *testing.T) {
 		result := buf.String()
 		if !strings.Contains(result, tc.expected) {
 			t.Errorf("state=%s: expected output to contain %q, got: %s", tc.state, tc.expected, result)
+		}
+	}
+}
+
+func TestRenderTable_SurfacesSharedChannelError(t *testing.T) {
+	rateLimit := "GitHub API rate limit exceeded. Try again later or set GITHUB_TOKEN."
+	status := &core.PRStatus{
+		Number: 476497,
+		State:  core.PRStateMerged,
+		Channels: []core.ChannelResult{
+			{Name: "master", Branch: "master", Status: core.StatusUnknown, Error: rateLimit},
+			{Name: "nixpkgs-unstable", Branch: "nixpkgs-unstable", Status: core.StatusUnknown, Error: rateLimit},
+			{Name: "nixos-unstable", Branch: "nixos-unstable", Status: core.StatusUnknown, Error: rateLimit},
+		},
+	}
+	var buf bytes.Buffer
+	renderer := render.NewRenderer(&buf, false, false)
+	if err := renderer.RenderTable(status); err != nil {
+		t.Fatalf("RenderTable: %v", err)
+	}
+	out := buf.String()
+	if !strings.Contains(out, rateLimit) {
+		t.Errorf("expected output to surface the shared error message, got:\n%s", out)
+	}
+	if !strings.Contains(out, "3 channels affected") {
+		t.Errorf("expected output to include count of affected channels, got:\n%s", out)
+	}
+}
+
+func TestRenderTable_SurfacesPerChannelErrors(t *testing.T) {
+	status := &core.PRStatus{
+		Number: 1,
+		State:  core.PRStateMerged,
+		Channels: []core.ChannelResult{
+			{Name: "master", Branch: "master", Status: core.StatusPresent},
+			{Name: "nixos-unstable", Branch: "nixos-unstable", Status: core.StatusUnknown, Error: "context deadline exceeded"},
+			{Name: "nixpkgs-unstable", Branch: "nixpkgs-unstable", Status: core.StatusUnknown, Error: "404 Not Found"},
+		},
+	}
+	var buf bytes.Buffer
+	renderer := render.NewRenderer(&buf, false, false)
+	if err := renderer.RenderTable(status); err != nil {
+		t.Fatalf("RenderTable: %v", err)
+	}
+	out := buf.String()
+	for _, want := range []string{
+		"channel checks reported errors:",
+		"nixos-unstable: context deadline exceeded",
+		"nixpkgs-unstable: 404 Not Found",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("expected output to contain %q, got:\n%s", want, out)
+		}
+	}
+}
+
+func TestRenderTable_NoErrorsNoWarning(t *testing.T) {
+	status := &core.PRStatus{
+		Number: 1,
+		State:  core.PRStateMerged,
+		Channels: []core.ChannelResult{
+			{Name: "master", Branch: "master", Status: core.StatusPresent},
+		},
+	}
+	var buf bytes.Buffer
+	renderer := render.NewRenderer(&buf, false, false)
+	if err := renderer.RenderTable(status); err != nil {
+		t.Fatalf("RenderTable: %v", err)
+	}
+	if strings.Contains(buf.String(), "channel checks reported errors") {
+		t.Errorf("did not expect error footer when no channel errors are present")
+	}
+}
+
+func TestRenderNetgraph_NestedLineage_NixosUnstableUnderSmall(t *testing.T) {
+	status := &core.PRStatus{
+		Number:      1,
+		State:       core.PRStateMerged,
+		BaseBranch:  "master",
+		MergeCommit: "deadbeefcafe",
+		Channels: []core.ChannelResult{
+			{Name: "master", Branch: "master", Status: core.StatusPresent, HeadCommit: "deadbeefcafe"},
+			{Name: "nixos-unstable", Branch: "nixos-unstable", Status: core.StatusPresent, HeadCommit: "fullhead12345"},
+			{Name: "nixos-unstable-small", Branch: "nixos-unstable-small", Status: core.StatusPresent, HeadCommit: "smallhead1234"},
+			{Name: "nixpkgs-unstable", Branch: "nixpkgs-unstable", Status: core.StatusPresent, HeadCommit: "pkgshead12345"},
+			{Name: "staging-next", Branch: "staging-next", Status: core.StatusPresent, HeadCommit: "stghead12345"},
+		},
+	}
+	var buf bytes.Buffer
+	renderer := render.NewRenderer(&buf, false, false)
+	if err := renderer.RenderNetgraph(status); err != nil {
+		t.Fatalf("RenderNetgraph: %v", err)
+	}
+	out := buf.String()
+
+	// nixos-unstable must appear as a nested child of nixos-unstable-small,
+	// not as a direct child of master.
+	for _, want := range []string{
+		"●  smallhead123  nixos-unstable-small",
+		"╰─●  fullhead1234  nixos-unstable",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("expected output to contain %q (lineage), got:\n%s", want, out)
+		}
+	}
+
+	// nixos-unstable must NOT appear with a top-level divergence prefix.
+	for _, unwanted := range []string{
+		"│ ●  fullhead1234  nixos-unstable\n",
+		"  ●  fullhead1234  nixos-unstable\n",
+	} {
+		if strings.Contains(out, unwanted) {
+			t.Errorf("nixos-unstable should not be rendered as top-level fan-out: %q\n%s", unwanted, out)
+		}
+	}
+}
+
+func TestRenderNetgraph_NestedLineage_OrphanFallsBackToTopLevel(t *testing.T) {
+	// nixos-unstable is checked but its parent (nixos-unstable-small) is not.
+	// In that case, render nixos-unstable as a top-level fan-out off master
+	// rather than dangling under a missing parent.
+	status := &core.PRStatus{
+		Number:      1,
+		State:       core.PRStateMerged,
+		BaseBranch:  "master",
+		MergeCommit: "deadbeefcafe",
+		Channels: []core.ChannelResult{
+			{Name: "master", Branch: "master", Status: core.StatusPresent, HeadCommit: "deadbeefcafe"},
+			{Name: "nixos-unstable", Branch: "nixos-unstable", Status: core.StatusPresent, HeadCommit: "fullhead12345"},
+			{Name: "nixpkgs-unstable", Branch: "nixpkgs-unstable", Status: core.StatusPresent, HeadCommit: "pkgshead12345"},
+		},
+	}
+	var buf bytes.Buffer
+	renderer := render.NewRenderer(&buf, false, false)
+	if err := renderer.RenderNetgraph(status); err != nil {
+		t.Fatalf("RenderNetgraph: %v", err)
+	}
+	out := buf.String()
+	// When the parent (nixos-unstable-small) isn't in the checked set,
+	// nixos-unstable should appear as a top-level fan-out off master:
+	// "  ├─●" or "  ╰─●" with no leading master-lane continuation char.
+	if !strings.Contains(out, "\n  ├─●  fullhead1234  nixos-unstable") &&
+		!strings.Contains(out, "\n  ╰─●  fullhead1234  nixos-unstable") {
+		t.Errorf("nixos-unstable should fan out off master when parent is unchecked, got:\n%s", out)
+	}
+	// And it must NOT appear with a master-lane prefix indicating nesting.
+	for _, nested := range []string{
+		"\n  │ ╰─●  fullhead1234  nixos-unstable",
+		"\n  │ ├─●  fullhead1234  nixos-unstable",
+		"\n    ╰─●  fullhead1234  nixos-unstable",
+		"\n    ├─●  fullhead1234  nixos-unstable",
+	} {
+		if strings.Contains(out, nested) {
+			t.Errorf("nixos-unstable should not be rendered as nested when its parent is unchecked: %q\n%s", nested, out)
 		}
 	}
 }

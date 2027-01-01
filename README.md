@@ -40,6 +40,7 @@ request.
 - Colored terminal output with Nerd Font icons
 - Clickable hyperlinks to PRs (in supported terminals)
 - JSON output for scripting
+- Optional netgraph showing the propagation path, channel status, and branch head commit IDs for present channels
 - Parallel channel checking for fast results
 
 ## Installation
@@ -63,7 +64,7 @@ nix profile install github:thatsneat-dev/nprt
 
 ### Using Go
 
-Requires Go 1.25 or later:
+Requires Go 1.27.5 or later:
 
 ```bash
 go install github.com/thatsneat-dev/nprt/cmd/nprt@latest
@@ -83,4 +84,7 @@ nprt https://github.com/NixOS/nixpkgs/pull/475593
 
 # JSON output for scripting
 nprt --json 475593
+
+# Show the channel propagation graph with branch commit IDs for present channels
+nprt --netgraph 475593
 ```

@@ -34,9 +34,10 @@ Options:
   --color            Color output mode: auto, always, never (default: auto)
   --hyperlinks       Hyperlink mode: auto, always, never (default: auto)
   --json             Output results as JSON
+  --netgraph         Show an ASCII graph with branch head commits (table output only)
   --timeline-pages   Number of timeline pages to fetch for related PRs (default: 3)
   --verbose          Show detailed progress and debug information
-  --version          Print version and exit
+  -v, --version      Print version and exit
   -h, --help         Show this help message
 
 Environment:
@@ -48,23 +49,32 @@ func main() {
 }
 
 func run() int {
+	// Handle --version / -v before any flag parsing so it works regardless
+	// of how it's positioned among other args.
+	for _, arg := range os.Args[1:] {
+		if arg == "--version" || arg == "-v" {
+			fmt.Println(version)
+			return 0
+		}
+	}
+
 	var (
 		channelsFlag  string
 		colorMode     string
 		hyperlinkMode string
 		jsonOutput    bool
+		netgraph      bool
 		timelinePages int
 		verbose       bool
-		showVersion   bool
 	)
 
 	flag.StringVar(&channelsFlag, "channels", "", "Comma-separated list of channels to check")
 	flag.StringVar(&colorMode, "color", "auto", "Color output: auto, always, never")
 	flag.StringVar(&hyperlinkMode, "hyperlinks", "auto", "Hyperlinks: auto, always, never")
 	flag.BoolVar(&jsonOutput, "json", false, "Output results as JSON")
+	flag.BoolVar(&netgraph, "netgraph", false, "Show an ASCII graph with branch head commits")
 	flag.IntVar(&timelinePages, "timeline-pages", github.DefaultTimelinePages, "Number of timeline pages to fetch for related PRs")
 	flag.BoolVar(&verbose, "verbose", false, "Show detailed progress and debug information")
-	flag.BoolVar(&showVersion, "version", false, "Print version and exit")
 
 	flag.Usage = func() {
 		fmt.Fprint(os.Stderr, usage)
@@ -74,13 +84,12 @@ func run() int {
 		return 2
 	}
 
-	if showVersion {
-		fmt.Printf("nprt version %s\n", version)
-		return 0
-	}
-
 	if timelinePages < 1 || timelinePages > 10 {
 		fmt.Fprintln(os.Stderr, "Error: --timeline-pages must be between 1 and 10")
+		return 2
+	}
+	if jsonOutput && netgraph {
+		fmt.Fprintln(os.Stderr, "Error: --netgraph cannot be used with --json")
 		return 2
 	}
 
@@ -137,7 +146,9 @@ func run() int {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 
-	status, err := checker.CheckPR(ctx, prNumber, channels)
+	status, err := checker.CheckPRWithOptions(ctx, prNumber, channels, core.CheckOptions{
+		IncludeNetgraph: netgraph,
+	})
 	if err != nil {
 		// 403 errors (rate limit, auth failure) get a distinct exit code
 		var apiErr *github.APIError
@@ -177,6 +188,12 @@ func run() int {
 		if err := renderer.RenderTable(status); err != nil {
 			fmt.Fprintln(os.Stderr, render.FormatError("rendering output: "+err.Error(), stderrColor))
 			return 1
+		}
+		if netgraph {
+			if err := renderer.RenderNetgraph(status); err != nil {
+				fmt.Fprintln(os.Stderr, render.FormatError("rendering output: "+err.Error(), stderrColor))
+				return 1
+			}
 		}
 	}
 
